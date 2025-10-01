@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>{% if repair %}Редактировать ремонт{% else %}Добавить ремонт{% endif %}</h2>
+    <a href="{{ url_for('my_repairs') }}">← Назад</a>
+</div>
+
+<form method="post" style="max-width: 600px; margin: 20px auto;">
+    <div class="form-group">
+        <label class="form-label">Марка машины</label>
+        <input type="text" name="car_brand" value="{{ repair.car_brand if repair else '' }}" class="form-input" required>
+    </div>
+
+    <div class="form-group">
+        <label class="form-label">Пробег (км, необязательно)</label>
+        <input type="number" name="mileage" value="{{ repair.mileage if repair else '' }}" class="form-input" min="0">
+    </div>
+
+    <h3 style="margin-top: 20px; margin-bottom: 10px;">Работы</h3>
+    <div id="works-container">
+        {% if repair %}
+            {% for w in repair.works %}
+                <div class="form-row work-row">
+                    <input type="text" name="work_description[]" value="{{ w.description }}" placeholder="Работа" class="form-input" required>
+                    <button type="button" class="btn btn-danger remove-work">🗑️</button>
+                </div>
+            {% endfor %}
+        {% else %}
+            <div class="form-row work-row">
+                <input type="text" name="work_description[]" placeholder="Работа" class="form-input" required>
+                <button type="button" class="btn btn-danger remove-work">🗑️</button>
+            </div>
+        {% endif %}
+    </div>
+    <button type="button" id="add-work" class="btn btn-primary" style="margin-bottom: 20px;">+ Добавить работу</button>
+
+    {% if current_user.role == 'worker' %}
+    <div class="form-group">
+        <label class="form-label">Второй мастер</label>
+        <select name="second_worker" class="form-input">
+            <option value="">Не выбран</option>
+            {% for w in workers %}
+                <option value="{{ w.id }}" {% if other_worker and other_worker.id == w.id %}selected{% endif %}>
+                    {{ w.username }}
+                </option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
+
+    <button type="submit" class="btn btn-success" style="width: 100%;">{% if repair %}Сохранить{% else %}Добавить{% endif %}</button>
+</form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const container = document.getElementById('works-container');
+    const addButton = document.getElementById('add-work');
+
+    addButton.addEventListener('click', function() {
+        const row = document.createElement('div');
+        row.className = 'form-row work-row';
+        row.innerHTML = `
+            <input type="text" name="work_description[]" placeholder="Работа" class="form-input" required>
+            <button type="button" class="btn btn-danger remove-work">🗑️</button>
+        `;
+        container.appendChild(row);
+    });
+
+    container.addEventListener('click', function(e) {
+        if (e.target.classList.contains('remove-work')) {
+            e.target.parentElement.remove();
+        }
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Доход (админ)</h2>
+    <a href="{{ url_for('admin_report') }}">← Назад</a>
+</div>
+
+<!-- Фильтры -->
+<div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0; align-items: flex-end;">
+    <!-- Мастер -->
+    <div>
+        <label class="form-label">Мастер</label>
+        <select id="master-filter" class="form-input" onchange="updateFilters()">
+            <option value="all">Все</option>
+            {% for m in masters %}
+                <option value="{{ m.id }}" {% if master_id == m.id|string %}selected{% endif %}>{{ m.username }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <!-- Период -->
+<div>
+    <label class="form-label">Период</label>
+    <select id="period-filter" class="form-input" onchange="toggleCustomDates()">
+        <option value="today" {% if period == 'today' %}selected{% endif %}>Сегодня</option>
+        <option value="week" {% if period == 'week' %}selected{% endif %}>Неделя</option>
+        <option value="month" {% if period == 'month' %}selected{% endif %}>Месяц</option>
+        <option value="custom" {% if period == 'custom' %}selected{% endif %}>Произвольный</option>
+    </select>
+</div>
+
+    <!-- Произвольные даты -->
+<div id="custom-dates" class="{% if period == 'custom' %}custom-dates-visible{% else %}custom-dates-hidden{% endif %}">
+    <input type="date" id="custom-start" class="form-input" value="{{ custom_start or '' }}" onchange="updateFilters()">
+    <input type="date" id="custom-end" class="form-input" value="{{ custom_end or '' }}" onchange="updateFilters()">
+</div>
+</div>
+
+<!-- Доходы -->
+<div class="admin-stats">
+    {% if income %}
+        {% for user, total in income.items() %}
+        <div class="stat-box">
+            <div class="stat-title">{{ user }}</div>
+            <div class="stat-value">{{ "%.2f"|format(total) }} руб</div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="stat-box">
+            <div class="stat-title">Нет дохода</div>
+            <div class="stat-value">0 руб</div>
+        </div>
+    {% endif %}
+</div>
+
+<h3>Ремонты (только завершённые)</h3>
+
+{% if repairs %}
+    {% for repair in repairs %}
+    <div class="repair-card {% if repair.amount == 0 %}missing-amount{% endif %}">
+        <div class="repair-header">
+            <div>
+                <span class="repair-date">{{ repair.date }}</span>
+                <span class="repair-brand">{{ repair.car_brand }}</span>
+            </div>
+            <span class="repair-status status-completed">Завершено</span>
+        </div>
+
+        <div class="repair-details">
+            <div class="detail-item">
+                <span class="detail-label">Пробег</span>
+                <span class="detail-value">{{ repair.mileage or '-' }} км</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Работы</span>
+                <div class="detail-value">
+                    {% for work in repair.works %}
+                        • {{ work.description }}<br>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Сумма</span>
+                <span class="detail-value">{{ "%.2f"|format(repair.amount) }} руб</span>
+            </div>
+        </div>
+
+        <div class="repair-workers">
+            <span class="detail-label">Мастера:</span>
+            {% for w in repair.workers %}
+                <span class="worker-tag">{{ w.username }}</span>
+            {% endfor %}
+        </div>
+
+        <div style="margin-top: 15px;">
+            <a href="{{ url_for('set_amount', id=repair.id) }}" class="btn btn-primary">💰 Установить сумму</a>
+        </div>
+    </div>
+    {% endfor %}
+{% else %}
+    <div class="repair-card" style="text-align: center; padding: 40px;">
+        <p>Нет записей</p>
+    </div>
+{% endif %}
+
+<script>
+function toggleCustomDates() {
+    const period = document.getElementById('period-filter').value;
+    const customDates = document.getElementById('custom-dates');
+    if (period === 'custom') {
+        customDates.style.display = 'flex';
+    } else {
+        customDates.style.display = 'none';
+        updateFilters(); // обновляем, если НЕ "Произвольный"
+    }
+}
+
+function updateFilters() {
+    const master = document.getElementById('master-filter').value;
+    const period = document.getElementById('period-filter').value;
+    
+    if (period === 'custom') {
+        const start = document.getElementById('custom-start').value;
+        const end = document.getElementById('custom-end').value;
+        if (!start || !end) {
+            return; // ждём обе даты
+        }
+        window.location.href = `/admin_income?master=${master}&period=custom&custom_start=${start}&custom_end=${end}`;
+    } else {
+        window.location.href = `/admin_income?master=${master}&period=${period}`;
+    }
+}
+
+// Обновлять при изменении дат
+document.getElementById('custom-start')?.addEventListener('change', updateFilters);
+document.getElementById('custom-end')?.addEventListener('change', updateFilters);
+</script>
+{% endblock %}

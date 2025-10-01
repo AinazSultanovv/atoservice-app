@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Мастера</h2>
+    <a href="{{ url_for('add_master') }}" class="btn btn-success">+ Добавить мастера</a>
+</div>
+
+<div class="master-list">
+    {% for m in masters %}
+    <div class="master-card">
+        <div class="master-name">{{ m.username }}</div>
+        <div class="master-actions">
+            <a href="{{ url_for('master_detail', master_id=m.id) }}" class="btn btn-primary">Просмотр</a>
+            <a href="{{ url_for('delete_master', id=m.id) }}" onclick="return confirm('Удалить мастера? Все его ремонты останутся, но без него.')" class="btn btn-danger">Удалить</a>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<a href="{{ url_for('admin_report') }}" class="btn btn-primary" style="margin-top: 20px;">← Назад к отчёту</a>
+{% endblock %}

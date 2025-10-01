@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Мои доходы</h2>
+    <a href="{{ url_for('my_repairs') }}">← Назад</a>
+</div>
+
+<!-- Фильтры -->
+<div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0; align-items: flex-end;">
+    <div>
+        <label class="form-label">Период</label>
+        <select id="period-filter" class="form-input" onchange="toggleCustomDates()">
+            <option value="today" {% if period == 'today' and not custom_start %}selected{% endif %}>Сегодня</option>
+            <option value="week" {% if period == 'week' and not custom_start %}selected{% endif %}>Неделя</option>
+            <option value="month" {% if period == 'month' and not custom_start %}selected{% endif %}>Месяц</option>
+            <option value="custom" {% if custom_start %}selected{% endif %}>Произвольный</option>
+        </select>
+    </div>
+
+    <!-- Произвольные даты -->
+    <div id="custom-dates" class="{% if custom_start %}custom-dates-visible{% else %}custom-dates-hidden{% endif %}">
+        <input type="date" id="custom-start" class="form-input" value="{{ custom_start or '' }}" onchange="updateFilters()">
+        <input type="date" id="custom-end" class="form-input" value="{{ custom_end or '' }}" onchange="updateFilters()">
+    </div>
+</div>
+
+<!-- Доход за период -->
+<div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin: 20px 0; text-align: center;">
+    <div style="font-size: 14px; color: #7f8c8d;">Доход за период</div>
+    <div style="font-size: 28px; font-weight: 700; color: #2c3e50;">{{ "%.2f"|format(total_income) }} руб</div>
+</div>
+
+<!-- Работы за период -->
+<h3>Работы за период</h3>
+
+{% if income_details %}
+    {% for item in income_details %}
+    <div class="repair-card" style="margin-bottom: 15px; padding: 15px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <div>
+                <span style="font-size: 14px; color: #7f8c8d;">{{ item.repair.date }}</span>
+                <span style="font-size: 16px; font-weight: 600; color: #2c3e50; margin-left: 10px;">{{ item.repair.car_brand }}</span>
+            </div>
+            <span style="font-size: 16px; font-weight: 600; color: #27ae60;">{{ "%.2f"|format(item.my_share) }} руб</span>
+        </div>
+        <div style="margin-top: 10px; font-size: 14px;">
+            <strong>Работы:</strong>
+            <ul style="margin: 5px 0 0 15px; padding: 0;">
+            {% for work in item.repair.works %}
+                <li>{{ work.description }}</li>
+            {% endfor %}
+            </ul>
+        </div>
+        <div style="margin-top: 10px; font-size: 14px;">
+            <strong>Пробег:</strong> {{ item.repair.mileage or '-' }} км
+        </div>
+    </div>
+    {% endfor %}
+{% else %}
+    <div style="text-align: center; padding: 40px; color: #7f8c8d;">
+        Нет данных за выбранный период
+    </div>
+{% endif %}
+
+<script>
+function toggleCustomDates() {
+    const period = document.getElementById('period-filter').value;
+    const customDates = document.getElementById('custom-dates');
+    if (period === 'custom') {
+        customDates.style.display = 'flex';
+        customDates.style.gap = '10px';
+    } else {
+        customDates.style.display = 'none';
+        updateFilters();
+    }
+}
+
+function updateFilters() {
+    const period = document.getElementById('period-filter').value;
+    const customStart = document.getElementById('custom-start').value;
+    const customEnd = document.getElementById('custom-end').value;
+    
+    let url = '/my_income?period=' + period;
+    
+    if (period === 'custom') {
+        if (customStart && customEnd) {
+            url += '&custom_start=' + customStart + '&custom_end=' + customEnd;
+        } else {
+            return; // ждём обе даты
+        }
+    }
+    
+    window.location.href = url;
+}
+</script>
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Отчёт (админ)</h2>
+    <a href="{{ url_for('masters_list') }}">👥 Мастера</a>
+</div>
+
+<!-- Вкладки -->
+<div style="display: flex; gap: 10px; margin: 20px 0;">
+    <a href="{{ url_for('admin_report', status='all') }}" class="tab {% if status_filter == 'all' %}active{% endif %}">Все</a>
+    <a href="{{ url_for('admin_report', status='in_progress') }}" class="tab {% if status_filter == 'in_progress' %}active{% endif %}">В работе</a>
+    <a href="{{ url_for('admin_report', status='completed') }}" class="tab {% if status_filter == 'completed' %}active{% endif %}">Завершено</a>
+    <a href="{{ url_for('admin_income') }}" class="tab">Доход</a>
+</div>
+
+<!-- Фильтры -->
+<div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0; align-items: flex-end;">
+    <!-- Мастер -->
+    <div>
+        <label class="form-label">Мастер</label>
+        <select id="master-filter" class="form-input" onchange="updateFilters()">
+            <option value="all">Все</option>
+            {% for m in masters %}
+                <option value="{{ m.id }}" {% if master_id == m.id|string %}selected{% endif %}>{{ m.username }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <!-- Период (только если НЕ "Все") -->
+    {% if status_filter != 'all' %}
+    <div>
+        <label class="form-label">Период</label>
+        <select id="period-filter" class="form-input" onchange="updateFilters()">
+            <option value="today" {% if period == 'today' %}selected{% endif %}>Сегодня</option>
+            <option value="week" {% if period == 'week' %}selected{% endif %}>Неделя</option>
+            <option value="month" {% if period == 'month' %}selected{% endif %}>Месяц</option>
+            <option value="all_time" {% if period == 'all_time' %}selected{% endif %}>За всё время</option>
+        </select>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Поиск по марке машины -->
+<div style="margin: 15px 0;">
+    <input type="text" id="search-car" class="form-input" placeholder="Поиск по марке машины..." oninput="filterRepairs()">
+
+
+<h3>Ремонты</h3>
+
+{% if repairs %}
+    {% for r in repairs %}
+    <div class="repair-card {% if r.amount == 0 %}missing-amount{% endif %}">
+        <div class="repair-header">
+            <div>
+                <span class="repair-date">{{ r.date }}</span>
+                <span class="repair-brand">{{ r.car_brand }}</span>
+            </div>
+            <span class="repair-status status-{{ r.status }}">
+                {% if r.status == 'in_progress' %}В работе{% else %}Завершено{% endif %}
+            </span>
+        </div>
+
+        <div class="repair-details">
+            <div class="detail-item">
+                <span class="detail-label">Пробег</span>
+                <span class="detail-value">{{ r.mileage or '-' }} км</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Работы</span>
+                <div class="detail-value">
+                    {% for w in r.works %}
+                        • {{ w.description }}<br>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Сумма</span>
+                <span class="detail-value">{{ "%.2f"|format(r.amount) }} руб</span>
+            </div>
+        </div>
+
+        <div class="repair-workers">
+            <span class="detail-label">Мастера:</span>
+            {% for w in r.workers %}
+                <span class="worker-tag">{{ w.username }}</span>
+            {% endfor %}
+        </div>
+
+        <div style="margin-top: 15px;">
+            <a href="{{ url_for('set_amount', id=r.id) }}" class="btn btn-primary">💰 Установить сумму</a>
+        </div>
+    </div>
+    {% endfor %}
+{% else %}
+    <div class="repair-card" style="text-align: center; padding: 40px;">
+        <p>Нет записей</p>
+    </div>
+{% endif %}
+
+<script>
+function updateFilters() {
+    // Статус берём из URL
+    const urlParams = new URLSearchParams(window.location.search);
+    const status = urlParams.get('status') || 'all';
+    const master = document.getElementById('master-filter').value;
+    
+    let url = `/admin?status=${status}&master=${master}`;
+    
+    // Добавляем период, только если не "Все"
+    if (status !== 'all') {
+        const period = document.getElementById('period-filter')?.value || 'today';
+        url += `&period=${period}`;
+    }
+    
+    window.location.href = url;
+}
+</script>
+<script>
+    function filterRepairs() {
+        const query = document.getElementById('search-car').value.toLowerCase();
+        document.querySelectorAll('.repair-card').forEach(card => {
+            const brand = card.querySelector('.repair-brand')?.textContent.toLowerCase() || '';
+            card.style.display = brand.includes(query) ? '' : 'none';
+        });
+    }
+    </script>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Вход</h2>
+<form method="post">
+    <p>
+        <label>Логин: <input type="text" name="username" required></label>
+    </p>
+    <p>
+        <label>Пароль: <input type="password" name="password" required></label>
+    </p>
+    <button type="submit">Войти</button>
+</form>
+<p>Система учёта ремонтов для мастерских и сервисных центров<br>
+    Версия 1.0 <br>
+    © Все права защищены
+</p>
+{% endblock %}

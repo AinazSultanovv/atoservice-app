@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Мои ремонты</h2>
+
+<div class="tabs">
+    <a href="{{ url_for('my_repairs', view='in_progress') }}" class="tab {% if view == 'in_progress' %}active{% endif %}">В работе</a>
+    <a href="{{ url_for('my_repairs', view='completed') }}" class="tab {% if view == 'completed' %}active{% endif %}">Завершено</a>
+    <a href="{{ url_for('my_income') }}" class="tab {% if view == 'income' %}active{% endif %}">Мои доходы</a>
+</div>
+
+{% if view == 'income' %}
+    <div style="margin: 20px 0;">
+        <a href="{{ url_for('my_income', period='today') }}" class="tab {% if period_name == 'today' %}active{% endif %}">Сегодня</a>
+        <a href="{{ url_for('my_income', period='week') }}" class="tab {% if period_name == 'week' %}active{% endif %}">Неделя</a>
+        <a href="{{ url_for('my_income', period='month') }}" class="tab {% if period_name == 'month' %}active{% endif %}">Месяц</a>
+    </div>
+    <div class="admin-stats">
+        <div class="stat-box">
+            <div class="stat-title">Доход за период</div>
+            <div class="stat-value">{{ "%.2f"|format(total_income) }} руб</div>
+        </div>
+    </div>
+    <a href="{{ url_for('my_repairs', view='completed') }}" class="btn btn-primary">← Назад к ремонтам</a>
+{% else %}
+    {% if view == 'completed' %}
+    <div style="margin: 20px 0;">
+        <a href="{{ url_for('my_repairs', view='completed') }}" class="tab {% if not request.args.get('period') %}active{% endif %}">Все</a>
+        <a href="{{ url_for('my_repairs', view='completed', period='today') }}" class="tab {% if period == 'today' %}active{% endif %}">Сегодня</a>
+        <a href="{{ url_for('my_repairs', view='completed', period='week') }}" class="tab {% if period == 'week' %}active{% endif %}">Неделя</a>
+        <a href="{{ url_for('my_repairs', view='completed', period='month') }}" class="tab {% if period == 'month' %}active{% endif %}">Месяц</a>
+    </div>
+    {% endif %}
+
+    <div style="margin-bottom: 20px;">
+        <a href="{{ url_for('add_repair') }}" class="btn btn-success">+ Добавить ремонт</a>
+    </div>
+
+    <!-- Поиск по марке машины -->
+    <div style="margin: 15px 0;">
+        <input type="text" id="search-car" class="form-input" placeholder="Поиск по марке машины..." oninput="filterRepairs()">
+    </div>
+
+    {% if repairs %}
+        {% for r in repairs %}
+        <div class="repair-card">
+            <div class="repair-header">
+                <div>
+                    <span class="repair-date">{{ r.date }}</span>
+                    <span class="repair-brand">{{ r.car_brand }}</span>
+                </div>
+                <span class="repair-status status-{{ r.status }}">
+                    {% if r.status == 'in_progress' %}В работе{% else %}Завершено{% endif %}
+                </span>
+            </div>
+
+            <div class="repair-details">
+                <div class="detail-item">
+                    <span class="detail-label">Пробег</span>
+                    <span class="detail-value">{{ r.mileage or '-' }} км</span>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Работы</span>
+                    <div class="detail-value">
+                        {% for w in r.works %}
+                            • {{ w.description }}<br>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Сумма</span>
+                    <span class="detail-value">{{ "%.2f"|format(r.amount) }} руб</span>
+                </div>
+            </div>
+
+            <div class="repair-workers">
+                <span class="detail-label">Мастера:</span>
+                {% for w in r.workers %}
+                    <span class="worker-tag">{{ w.username }}</span>
+                {% endfor %}
+            </div>
+
+            <div style="margin-top: 15px; display: flex; gap: 10px;">
+                {% if r.status == 'in_progress' %}
+                    <a href="{{ url_for('complete_repair', id=r.id) }}" onclick="return confirm('Завершить ремонт?')" class="btn btn-warning">✅ Завершить</a>
+                {% endif %}
+                <a href="{{ url_for('edit_repair', id=r.id) }}" class="btn btn-primary">✏️ Редактировать</a>
+                <a href="{{ url_for('delete_repair', id=r.id) }}" onclick="return confirm('Удалить?')" class="btn btn-danger">🗑️ Удалить</a>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="repair-card" style="text-align: center; padding: 40px;">
+            <p>Нет записей</p>
+        </div>
+    {% endif %}
+{% endif %}
+
+<script>
+function filterRepairs() {
+    const query = document.getElementById('search-car').value.toLowerCase();
+    document.querySelectorAll('.repair-card').forEach(card => {
+        const brand = card.querySelector('.repair-brand')?.textContent.toLowerCase() || '';
+        card.style.display = brand.includes(query) ? '' : 'none';
+    });
+}
+</script>
+{% endblock %}

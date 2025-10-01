@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Мастер: {{ master.username }}</h2>
+    <a href="{{ url_for('masters_list') }}">← Назад к списку мастеров</a>
+</div>
+
+<h3>Ремонты</h3>
+
+{% if repairs %}
+    {% for r in repairs %}
+    <div class="repair-card">
+        <div class="repair-header">
+            <div>
+                <span class="repair-date">{{ r.date }}</span>
+                <span class="repair-brand">{{ r.car_brand }}</span>
+            </div>
+            <span class="repair-status status-{{ r.status }}">
+                {% if r.status == 'in_progress' %}В работе{% else %}Завершено{% endif %}
+            </span>
+        </div>
+
+        <div class="repair-details">
+            <div class="detail-item">
+                <span class="detail-label">Пробег</span>
+                <span class="detail-value">{{ r.mileage or '-' }} км</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Работы</span>
+                <div class="detail-value">
+                    {% for w in r.works %}
+                        • {{ w.description }}<br>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">Сумма</span>
+                <span class="detail-value">{{ "%.2f"|format(r.amount) }} руб</span>
+            </div>
+        </div>
+
+        <div class="repair-workers">
+            <span class="detail-label">Мастера:</span>
+            {% for w in r.workers %}
+                <span class="worker-tag">{{ w.username }}</span>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+{% else %}
+    <div class="repair-card" style="text-align: center; padding: 40px;">
+        <p>Нет ремонтов.</p>
+    </div>
+{% endif %}
+{% endblock %}
