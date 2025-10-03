@@ -31,6 +31,22 @@
         </div>
     </div>
 
+    <!-- === НОВОЕ: Расходники === -->
+    <div class="form-group">
+        <label class="form-label">Расходники</label>
+        <div class="form-input" style="background: #f8f9fa; padding: 10px; min-height: 60px;">
+            {% if repair.expenses %}
+                <ul style="margin: 0; padding-left: 20px;">
+                {% for e in repair.expenses %}
+                <li>{{ e.name }} — {{ "%.2f"|format(e.quantity) }}</li>
+                {% endfor %}
+                </ul>
+            {% else %}
+                <em>Нет расходников</em>
+            {% endif %}
+        </div>
+    </div>
+
     <div class="form-group">
         <label class="form-label">Текущая сумма</label>
         <input type="text" value="{{ "%.2f"|format(repair.amount) }} руб" class="form-input" readonly>

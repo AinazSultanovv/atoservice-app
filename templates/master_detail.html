@@ -5,8 +5,12 @@
     <a href="{{ url_for('masters_list') }}">← Назад к списку мастеров</a>
 </div>
 
-<h3>Ремонты</h3>
+<!-- Кнопка расчёта -->
+<div style="margin: 20px 0;">
+    <a href="{{ url_for('master_payout', master_id=master.id) }}" class="btn btn-success">💰 Расчёт и выплаты</a>
+</div>
 
+<h3>Ремонты</h3>
 {% if repairs %}
     {% for r in repairs %}
     <div class="repair-card">
@@ -19,12 +23,21 @@
                 {% if r.status == 'in_progress' %}В работе{% else %}Завершено{% endif %}
             </span>
         </div>
-
         <div class="repair-details">
+            <!-- Расходники -->
             <div class="detail-item">
-                <span class="detail-label">Пробег</span>
-                <span class="detail-value">{{ r.mileage or '-' }} км</span>
+                <span class="detail-label">Расходники</span>
+                <div class="detail-value">
+                    {% if r.expenses %}
+                        {% for e in r.expenses %}
+                            • {{ e.name }} ({{ "%.2f"|format(e.quantity) }})<br>
+                        {% endfor %}
+                    {% else %}
+                        —
+                    {% endif %}
+                </div>
             </div>
+            <!-- Работы -->
             <div class="detail-item">
                 <span class="detail-label">Работы</span>
                 <div class="detail-value">
@@ -33,12 +46,17 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="detail-item">
+            <!-- Сумма -->
+            <div class="detail-item narrow-col">
                 <span class="detail-label">Сумма</span>
                 <span class="detail-value">{{ "%.2f"|format(r.amount) }} руб</span>
             </div>
+            <!-- Пробег -->
+            <div class="detail-item narrow-col">
+                <span class="detail-label">Пробег</span>
+                <span class="detail-value">{{ r.mileage or '-' }} км</span>
+            </div>
         </div>
-
         <div class="repair-workers">
             <span class="detail-label">Мастера:</span>
             {% for w in r.workers %}

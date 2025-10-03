@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Расчёт для {{ master.username }}</h2>
+    <a href="{{ url_for('master_detail', master_id=master.id) }}">← Назад</a>
+</div>
+
+<!-- Фильтры -->
+<div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0; align-items: flex-end;">
+    <div>
+        <label class="form-label">Период</label>
+        <select id="period-filter" class="form-input">
+            <option value="all_time" {% if period == 'all_time' %}selected{% endif %}>За всё время</option>
+            <option value="week" {% if period == 'week' %}selected{% endif %}>Неделя</option>
+            <option value="month" {% if period == 'month' %}selected{% endif %}>Месяц</option>
+            <option value="custom" {% if period == 'custom' %}selected{% endif %}>Произвольный</option>
+        </select>
+    </div>
+    <div id="custom-dates" class="{% if period == 'custom' %}custom-dates-visible{% else %}custom-dates-hidden{% endif %}">
+        <input type="date" id="custom-start" class="form-input" value="{{ custom_start or '' }}">
+        <input type="date" id="custom-end" class="form-input" value="{{ custom_end or '' }}">
+    </div>
+</div>
+
+<!-- Сводка -->
+{% set balance_color = '#e74c3c' if balance > 0 else '#27ae60' %}
+<div class="admin-stats">
+    <div class="stat-box">
+        <div class="stat-title">Доход за период</div>
+        <div class="stat-value">{{ "%.2f"|format(total_income) }} руб</div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-title">Выплачено</div>
+        <div class="stat-value">{{ "%.2f"|format(total_paid) }} руб</div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-title">Остаток</div>
+        <div class="stat-value" style="color: {{ balance_color }};">
+            {{ "%.2f"|format(balance) }} руб
+        </div>
+    </div>
+</div>
+
+<!-- Форма выплаты -->
+<form method="post" style="margin: 20px 0; max-width: 500px;">
+    <div class="form-group">
+        <label class="form-label">Сумма к выплате</label>
+        <input type="number" step="0.01" name="amount" class="form-input" required>
+    </div>
+    <div class="form-group">
+        <label class="form-label">Комментарий (опционально)</label>
+        <input type="text" name="comment" class="form-input" placeholder="Например: аванс, зп за март...">
+    </div>
+    <button type="submit" class="btn btn-success" style="width: 100%;">Выплатить 💰</button>
+</form>
+
+<!-- История выплат -->
+<h3>История выплат</h3>
+{% if payments %}
+    <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
+        <thead>
+            <tr style="background: #ecf0f1;">
+                <th style="padding: 10px; text-align: left;">Дата</th>
+                <th style="padding: 10px; text-align: left;">Сумма</th>
+                <th style="padding: 10px; text-align: left;">Комментарий</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in payments %}
+            <tr style="border-bottom: 1px solid #eee;">
+                <td style="padding: 10px;">{{ p.date }}</td>
+                <td style="padding: 10px;">{{ "%.2f"|format(p.amount) }} руб</td>
+                <td style="padding: 10px;">{{ p.comment or '—' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% else %}
+    <p>Нет выплат за выбранный период.</p>
+{% endif %}
+
+<!-- Ремонты за период -->
+<h3>Ремонты за период ({{ start_date }} – {{ end_date }})</h3>
+{% for r in repairs %}
+<div class="repair-card" style="margin-bottom: 15px;">
+    <div class="repair-header">
+        <span class="repair-date">{{ r.date }}</span>
+        <span class="repair-brand">{{ r.car_brand }}</span>
+        <span class="repair-status status-completed">Завершено</span>
+    </div>
+    <div>Сумма ремонта: {{ "%.2f"|format(r.amount) }} руб</div>
+    {% set worker_count = r.workers|selectattr('role', '==', 'worker')|list|length %}
+    <div>Ваша доля: {{ "%.2f"|format(r.amount / worker_count if worker_count > 0 else 0) }} руб</div>
+</div>
+{% endfor %}
+
+<script>
+    function applyFilters() {
+        const period = document.getElementById('period-filter').value;
+        const start = document.getElementById('custom-start')?.value;
+        const end = document.getElementById('custom-end')?.value;
+    
+        let url = `/master/{{ master.id }}/payout?period=${period}`;
+    
+        if (period === 'custom') {
+            if (start && end) {
+                url += `&custom_start=${start}&custom_end=${end}`;
+            } else {
+                // Не обновляем, если даты не заполнены
+                return;
+            }
+        }
+    
+        window.location.href = url;
+    }
+    
+    // Смена периода
+    document.getElementById('period-filter').addEventListener('change', function() {
+        const period = this.value;
+        const customDates = document.getElementById('custom-dates');
+        
+        if (period === 'custom') {
+            customDates.classList.remove('custom-dates-hidden');
+            customDates.classList.add('custom-dates-visible');
+        } else {
+            customDates.classList.remove('custom-dates-visible');
+            customDates.classList.add('custom-dates-hidden');
+            // Обновляем только если НЕ "Произвольный"
+            applyFilters();
+        }
+    });
+    
+    // Изменение дат — обновляем только если обе заполнены
+    document.getElementById('custom-start')?.addEventListener('change', applyFilters);
+    document.getElementById('custom-end')?.addEventListener('change', applyFilters);
+    
+    // Инициализация при загрузке — ничего не делаем, всё уже в URL
+    </script>
+{% endblock %}

@@ -37,9 +37,18 @@
 </div>
 
 <!-- Доходы -->
+<!-- Доходы казны и мастеров -->
 <div class="admin-stats">
-    {% if income %}
-        {% for user, total in income.items() %}
+    <div class="stat-box">
+        <div class="stat-title">Доходы казны</div>
+        <div class="stat-value">{{ "%.2f"|format(income_admin) }} руб</div>
+    </div>
+</div>
+
+<h3>Доходы мастеров</h3>
+<div class="admin-stats">
+    {% if income_workers %}
+        {% for user, total in income_workers.items() %}
         <div class="stat-box">
             <div class="stat-title">{{ user }}</div>
             <div class="stat-value">{{ "%.2f"|format(total) }} руб</div>
@@ -67,21 +76,37 @@
         </div>
 
         <div class="repair-details">
+            <!-- Расходники -->
             <div class="detail-item">
-                <span class="detail-label">Пробег</span>
-                <span class="detail-value">{{ repair.mileage or '-' }} км</span>
+                <span class="detail-label">Расходники</span>
+                <div class="detail-value">
+                    {% if repair.expenses %}
+                        {% for e in repair.expenses %}
+                            • {{ e.name }} ({{ "%.2f"|format(e.quantity) }})<br>
+                        {% endfor %}
+                    {% else %}
+                        —
+                    {% endif %}
+                </div>
             </div>
+            <!-- Работы -->
             <div class="detail-item">
                 <span class="detail-label">Работы</span>
                 <div class="detail-value">
-                    {% for work in repair.works %}
-                        • {{ work.description }}<br>
+                    {% for w in repair.works %}
+                        • {{ w.description }}<br>
                     {% endfor %}
                 </div>
             </div>
-            <div class="detail-item">
+            <!-- Сумма -->
+            <div class="detail-item narrow-col">
                 <span class="detail-label">Сумма</span>
                 <span class="detail-value">{{ "%.2f"|format(repair.amount) }} руб</span>
+            </div>
+            <!-- Пробег -->
+            <div class="detail-item narrow-col">
+                <span class="detail-label">Пробег</span>
+                <span class="detail-value">{{ repair.mileage or '-' }} км</span>
             </div>
         </div>
 
