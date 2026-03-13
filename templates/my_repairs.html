@@ -5,6 +5,7 @@
 <div class="tabs">
     <a href="{{ url_for('my_repairs', view='in_progress') }}" class="tab {% if view == 'in_progress' %}active{% endif %}">В работе</a>
     <a href="{{ url_for('my_repairs', view='completed') }}" class="tab {% if view == 'completed' %}active{% endif %}">Завершено</a>
+    <a href="{{ url_for('my_repairs', view='upcoming') }}" class="tab {% if view == 'upcoming' %}active{% endif %}">Предстоящие</a>
     <a href="{{ url_for('my_income') }}" class="tab {% if view == 'income' %}active{% endif %}">Мои доходы</a>
 </div>
 
@@ -45,7 +46,14 @@
         <div class="repair-card">
             <div class="repair-header">
                 <div>
-                    <span class="repair-date">{{ r.date }}</span>
+                    <span class="repair-date">
+                        {% if r.status == 'in_progress' %}
+                            {{ (r.scheduled_date or r.date) | ru_date }}
+                            {% if r.scheduled_time %} | {{ r.scheduled_time }}{% endif %}
+                        {% else %}
+                            {{ r.date | ru_date }}
+                        {% endif %}
+                    </span>
                     <span class="repair-brand">{{ r.car_brand }}</span>
                 </div>
                 <span class="repair-status status-{{ r.status }}">
@@ -87,6 +95,14 @@
                     <span class="detail-value">{{ r.mileage or '-' }} км</span>
                 </div>
             </div>
+
+
+        {% if r.recommendations %}
+        <div class="detail-item" style="grid-column: 1 / -1; background: #fff3cd; border-left: 4px solid #ffcc00; margin-top: 10px;">
+            <span class="detail-label">Рекомендации</span>
+            <div class="detail-value">{{ r.recommendations | e }}</div>
+        </div>
+        {% endif %}
 
             <div class="repair-workers">
                 <span class="detail-label">Мастера:</span>

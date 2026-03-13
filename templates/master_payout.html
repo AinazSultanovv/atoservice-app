@@ -84,7 +84,7 @@
 {% for r in repairs %}
 <div class="repair-card" style="margin-bottom: 15px;">
     <div class="repair-header">
-        <span class="repair-date">{{ r.date }}</span>
+        <span class="repair-date">{{ r.date | ru_date }} </span>
         <span class="repair-brand">{{ r.car_brand }}</span>
         <span class="repair-status status-completed">Завершено</span>
     </div>

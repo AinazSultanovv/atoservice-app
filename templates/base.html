@@ -16,15 +16,15 @@
                 </p>
             {% endif %}
         </div>
-        {% with messages = get_flashed_messages() %}
-            {% if messages %}
-                <ul class="flash">
-                {% for message in messages %}
-                    <li>{{ message }}</li>
-                {% endfor %}
-                </ul>
-            {% endif %}
-        {% endwith %}
+{% with messages = get_flashed_messages() %}
+  {% if messages %}
+    <div style="background: #fff3cd; color: #856404; padding: 10px; margin: 10px 0; border: 1px solid #ffeaa7; border-radius: 4px;">
+      {% for message in messages %}
+        {{ message }}<br>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endwith %}
         {% block content %}{% endblock %}
     </div>
 

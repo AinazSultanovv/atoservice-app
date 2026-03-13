@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="nav">
+    <h2>Календарь ремонтов</h2>
+    <a href="{{ url_for('admin_report') }}">← Назад к отчёту</a>
+</div>
+<form method="get" style="margin: 20px 0;">
+    <label class="form-label">Выберите дату:</label>
+    <input type="date" name="date" value="{{ selected_date or '' }}" onchange="this.form.submit()" class="form-input">
+</form>
+{% if selected_date %}
+<div style="margin: 10px 0;">
+    <a href="{{ url_for('add_repair', date=selected_date) }}" class="btn btn-success">+ Добавить ремонт на {{ selected_date }}</a>
+</div>
+{% endif %}
+{% if selected_date %}
+    <h3>Ремонты на {{ selected_date }}</h3>
+    {% if repairs %}
+        <div style="display: flex; flex-direction: column; gap: 15px;">
+        {% for r in repairs %}
+            <div class="repair-card" style="padding: 15px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <strong>{{ r.car_brand }}</strong>
+                        {% if r.scheduled_time %}
+                            <span style="color: #666; margin-left: 10px;">🕗 {{ r.scheduled_time }}</span>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <a href="{{ url_for('edit_repair', id=r.id) }}" class="btn btn-primary">✏️ Редактировать</a>
+                    </div>
+                </div>
+                <div style="margin-top: 10px; font-size: 14px;">
+                    {% if r.workers %}
+                        Мастера:
+                        {% for w in r.workers %}
+                            <span class="worker-tag">{{ w.username }}</span>
+                        {% endfor %}
+                    {% else %}
+                        <em>Мастер не назначен</em>
+                    {% endif %}
+                </div>
+                {% if r.works %}
+                    <div style="margin-top: 8px; font-size: 13px;">
+                        Работы:
+                        {% for w in r.works %}
+                            • {{ w.description }}<br>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+        {% endfor %}
+        </div>
+    {% else %}
+        <div class="repair-card" style="text-align: center; padding: 30px; color: #7f8c8d;">
+            Нет ремонтов на эту дату.
+        </div>
+    {% endif %}
+{% endif %}
+{% endblock %}

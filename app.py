@@ -3,6 +3,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from datetime import date, datetime, timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy.orm import joinedload
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'autoservice-secret-key-2024'
@@ -38,6 +39,9 @@ class Repair(db.Model):
     amount = db.Column(db.Float, default=0.0)
     created_by = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     status = db.Column(db.String(20), default='completed')
+    scheduled_date = db.Column(db.String(10), nullable=True, default=lambda: date.today().strftime('%Y-%m-%d'))
+    scheduled_time = db.Column(db.String(5), nullable=True)
+    recommendations = db.Column(db.Text, nullable=True)
     workers = db.relationship('User', secondary=repair_workers, back_populates='repairs')
     works = db.relationship('Work', back_populates='repair', cascade='all, delete-orphan')
     expenses = db.relationship('ExpenseItem', back_populates='repair', cascade='all, delete-orphan')
@@ -96,6 +100,20 @@ def has_oil_change(work_descriptions):
         for desc in work_descriptions if desc
     )
 
+def format_date_ru(date_str):
+    """Преобразует 'YYYY-MM-DD' → 'DD.MM.YYYY'"""
+    if not date_str:
+        return ''
+    try:
+        d = datetime.strptime(date_str, '%Y-%m-%d')
+        return d.strftime('%d.%m.%Y')
+    except ValueError:
+        return date_str
+
+@app.template_filter('ru_date')
+def ru_date_filter(date_str):
+    return format_date_ru(date_str)
+
 # === Роуты ===
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -129,30 +147,71 @@ def index():
 def my_repairs():
     if current_user.role != 'worker':
         return redirect(url_for('admin_report'))
+    
     view = request.args.get('view', 'in_progress')
-    if view not in ['in_progress', 'completed']:
+    if view not in ['in_progress', 'completed', 'upcoming']:
         view = 'in_progress'
-    query = Repair.query.join(repair_workers).filter(
-        repair_workers.c.user_id == current_user.id,
-        Repair.status == view
-    ).order_by(Repair.date.desc())
-    period = request.args.get('period')
-    if view == 'completed' and period:
-        start_date, end_date = get_date_range(period)
+
+    # Инициализируем query пустым запросом
+    query = Repair.query.filter(Repair.id < 0)
+
+    today = datetime.today().date()
+
+    if view == 'in_progress':
+        from sqlalchemy import or_, and_
+        query = Repair.query.filter(Repair.status == 'in_progress')
         query = query.filter(
-            Repair.date >= start_date.strftime('%Y-%m-%d'),
-            Repair.date <= end_date.strftime('%Y-%m-%d')
+            or_(
+                Repair.workers.any(User.id == current_user.id),  # мои ремонты — всегда в работе
+                and_(
+                    ~Repair.workers.any(),  # свободные ремонты
+                    or_(
+                        Repair.scheduled_date.is_(None),
+                        Repair.scheduled_date <= today.strftime('%Y-%m-%d')
+                    )
+                )
+            )
         )
+        query = query.order_by(Repair.date.desc())
+
+    elif view == 'upcoming':
+        # Предстоящие: scheduled_date > завтра
+        query = Repair.query.filter(
+            Repair.status == 'in_progress',
+            Repair.scheduled_date > today.strftime('%Y-%m-%d')
+        )
+
+        # Только ремонты без мастеров (свободные)
+        query = query.filter(~Repair.workers.any())
+        query = query.order_by(Repair.scheduled_date.asc())  # сначала ранние
+
+    elif view == 'completed':
+        query = Repair.query.join(repair_workers).filter(
+            repair_workers.c.user_id == current_user.id,
+            Repair.status == 'completed'
+        ).order_by(Repair.date.desc())
+
+    # Для других view (например, 'income') остаётся пустой запрос
+
     repairs = query.all()
-    return render_template('my_repairs.html', repairs=repairs, view=view, period=period)
+    return render_template('my_repairs.html', repairs=repairs, view=view)
 
 @app.route('/add_repair', methods=['GET', 'POST'])
 @login_required
 def add_repair():
-    if current_user.role != 'worker':
-        return redirect(url_for('admin_report'))
+    # Админ видит всех мастеров, мастер — только других мастеров
+    if current_user.role == 'admin':
+        workers = User.query.filter_by(role='worker').all()
+    else:
+        workers = User.query.filter(User.id != current_user.id, User.role == 'worker').all()
 
-    workers = User.query.filter(User.id != current_user.id, User.role == 'worker').all()
+    # Поддержка предзаполнения даты из календаря
+    prefill_date = request.args.get('date')
+    if prefill_date:
+        try:
+            datetime.strptime(prefill_date, '%Y-%m-%d')
+        except ValueError:
+            prefill_date = None
 
     if request.method == 'POST':
         car_brand = request.form.get('car_brand', '').strip()
@@ -161,43 +220,26 @@ def add_repair():
         expense_names = [name.strip() for name in request.form.getlist('expense_name[]')]
         expense_qtys = request.form.getlist('expense_qty[]')
         second_worker_id = request.form.get('second_worker')
+        recommendations = request.form.get('recommendations', '').strip()
 
-        # --- Валидация ---
-        if not car_brand:
-            flash('Марка машины обязательна!')
-            return render_template('add_repair.html',
-                workers=workers,
-                car_brand=car_brand,
-                mileage=mileage_str,
-                work_descriptions=work_descriptions,
-                expense_names=expense_names,
-                expense_qtys=expense_qtys,
-                second_worker_id=second_worker_id
-            )
-
-
-        try:
-            mileage = int(mileage_str) if mileage_str else None
-        except ValueError:
-            flash('Пробег должен быть числом!')
-            return render_template('add_repair.html',
-                workers=workers,
-                car_brand=car_brand,
-                mileage=mileage_str,
-                work_descriptions=work_descriptions,
-                expense_names=expense_names,
-                expense_qtys=expense_qtys,
-                second_worker_id=second_worker_id
-            )
+        # Обработка даты заезда
+        scheduled_date = request.form.get('scheduled_date', '').strip()
+        scheduled_time = request.form.get('scheduled_time', '').strip() or None
+        if current_user.role == 'admin':
+            if not scheduled_date:
+                scheduled_date = date.today().strftime('%Y-%m-%d')
+                repair.scheduled_time = scheduled_time
+        else:
+            # Мастер всегда создаёт на сегодня
+            scheduled_date = date.today().strftime('%Y-%m-%d')
 
         # Валидация расходников
         valid_expenses = []
         max_len = max(len(expense_names), len(expense_qtys))
         for i in range(max_len):
-            name = expense_names[i] if i < len(expense_names) else ''
-            qty = expense_qtys[i] if i < len(expense_qtys) else ''
-            name = name.strip()
-            qty = qty.strip()
+            name = expense_names[i].strip() if i < len(expense_names) else ''
+            qty = expense_qtys[i].strip() if i < len(expense_qtys) else ''
+
             if name or qty:
                 if not name:
                     flash('Укажите наименование расходника')
@@ -208,7 +250,8 @@ def add_repair():
                         work_descriptions=work_descriptions,
                         expense_names=expense_names,
                         expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
+                        second_worker_id=second_worker_id,
+                        recommendations=recommendations
                     )
                 if not qty:
                     flash(f'Укажите количество для расходника "{name}"')
@@ -219,10 +262,13 @@ def add_repair():
                         work_descriptions=work_descriptions,
                         expense_names=expense_names,
                         expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
+                        second_worker_id=second_worker_id,
+                        recommendations=recommendations
                     )
                 try:
-                    float(qty)
+                    qty_float = float(qty)
+                    if qty_float <= 0:
+                        raise ValueError()
                 except ValueError:
                     flash(f'Некорректное количество для "{name}"')
                     return render_template('add_repair.html',
@@ -232,28 +278,41 @@ def add_repair():
                         work_descriptions=work_descriptions,
                         expense_names=expense_names,
                         expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
+                        second_worker_id=second_worker_id,
+                        recommendations=recommendations
                     )
-                valid_expenses.append((name, qty))
+                valid_expenses.append((name, qty_float))
 
         # --- Сохранение ---
-        today_str = date.today().strftime('%Y-%m-%d')
         repair = Repair(
-            date=today_str,
+            date=scheduled_date,          # ← отображаемая дата = дата заезда
+            scheduled_date=scheduled_date, # ← для логики "предстоящих"
+            scheduled_time=scheduled_time,
             car_brand=car_brand,
-            mileage=mileage,
+            mileage=mileage_str,
             amount=0.0,
             created_by=current_user.id,
-            status='in_progress'
+            status='in_progress',
+            recommendations=recommendations or None
         )
         db.session.add(repair)
         db.session.flush()
 
-        repair.workers.append(current_user)
-        if second_worker_id:
+        # ⭐ Админ НЕ добавляется как мастер
+        if current_user.role == 'worker':
+            repair.workers.append(current_user)
+
+        # Добавляем второго мастера, если выбран
+        if second_worker_id and current_user.role == 'worker':
             second_worker = User.query.get(int(second_worker_id))
             if second_worker and second_worker.role == 'worker':
                 repair.workers.append(second_worker)
+
+        # Админ может назначить одного мастера при создании
+        if current_user.role == 'admin' and second_worker_id:
+            worker = User.query.get(int(second_worker_id))
+            if worker and worker.role == 'worker':
+                repair.workers.append(worker)
 
         for desc in work_descriptions:
             db.session.add(Work(description=desc, repair=repair))
@@ -263,29 +322,49 @@ def add_repair():
 
         db.session.commit()
         flash('Ремонт добавлен!')
-        return redirect(url_for('my_repairs'))
+        return redirect(url_for('my_repairs' if current_user.role == 'worker' else 'admin_report'))
 
-    return render_template('add_repair.html', workers=workers)
+    return render_template('add_repair.html', workers=workers, scheduled_date=prefill_date)
+
 
 @app.route('/edit_repair/<int:id>', methods=['GET', 'POST'])
 @login_required
 def edit_repair(id):
-    repair = Repair.query.get_or_404(id)
-    if current_user.role == 'worker' and current_user not in repair.workers:
-        flash('Нет доступа')
-        return redirect(url_for('my_repairs'))
+    repair = Repair.query.options(db.joinedload(Repair.workers)).get_or_404(id)
 
-    workers = User.query.filter(User.id != current_user.id, User.role == 'worker').all()
+    # === Проверка доступа ===
+    workers_list = list(repair.workers)
+    if current_user.role == 'admin':
+        pass  # админ — всегда имеет доступ
+    elif current_user.role == 'worker':
+        if current_user in repair.workers or len(workers_list) == 0:
+            pass  # мастер участвует или ремонт свободный
+        else:
+            flash('Нет доступа к этому ремонту')
+            return redirect(url_for('my_repairs'))
+    else:
+        flash('Нет доступа')
+        return redirect(url_for('login'))
+
+    # Список мастеров для выбора (кроме текущего, если не админ)
+    if current_user.role == 'admin':
+        workers = User.query.filter_by(role='worker').all()
+    else:
+        workers = User.query.filter(User.id != current_user.id, User.role == 'worker').all()
 
     if request.method == 'POST':
+        # === Получение данных из формы ===
         car_brand = request.form.get('car_brand', '').strip()
         mileage_str = request.form.get('mileage', '').strip()
         work_descriptions = [desc.strip() for desc in request.form.getlist('work_description[]') if desc.strip()]
         expense_names = [name.strip() for name in request.form.getlist('expense_name[]')]
         expense_qtys = request.form.getlist('expense_qty[]')
         second_worker_id = request.form.get('second_worker')
+        recommendations = request.form.get('recommendations', '').strip()
+        scheduled_date = request.form.get('scheduled_date', '').strip()
+        scheduled_time = request.form.get('scheduled_time', '').strip() or None
 
-        # --- Валидация (БЕЗ изменения БД!) ---
+        # === Валидация обязательных полей ===
         if not car_brand:
             flash('Марка машины обязательна!')
             return render_template('add_repair.html',
@@ -295,25 +374,16 @@ def edit_repair(id):
                 work_descriptions=work_descriptions,
                 expense_names=expense_names,
                 expense_qtys=expense_qtys,
-                second_worker_id=second_worker_id
+                second_worker_id=second_worker_id,
+                recommendations=recommendations,
+                scheduled_date=scheduled_date
             )
 
-        if has_oil_change(work_descriptions) and not mileage_str:
-            flash('При замене масла обязательно укажите пробег!')
-            return render_template('add_repair.html',
-                repair=repair, workers=workers,
-                car_brand=car_brand,
-                mileage=mileage_str,
-                work_descriptions=work_descriptions,
-                expense_names=expense_names,
-                expense_qtys=expense_qtys,
-                second_worker_id=second_worker_id
-            )
-
+        # === Обработка пробега ===
         try:
             mileage = int(mileage_str) if mileage_str else None
         except ValueError:
-            flash('Пробег должен быть числом!')
+            flash('Пробег должен быть целым числом!')
             return render_template('add_repair.html',
                 repair=repair, workers=workers,
                 car_brand=car_brand,
@@ -321,95 +391,164 @@ def edit_repair(id):
                 work_descriptions=work_descriptions,
                 expense_names=expense_names,
                 expense_qtys=expense_qtys,
-                second_worker_id=second_worker_id
+                second_worker_id=second_worker_id,
+                recommendations=recommendations,
+                scheduled_date=scheduled_date
             )
 
-        # Валидация расходников
+        # === Валидация расходников ===
         valid_expenses = []
         max_len = max(len(expense_names), len(expense_qtys))
         for i in range(max_len):
-            name = expense_names[i] if i < len(expense_names) else ''
-            qty = expense_qtys[i] if i < len(expense_qtys) else ''
-            name = name.strip()
-            qty = qty.strip()
-            if name or qty:
-                if not name:
-                    flash('Укажите наименование расходника')
-                    return render_template('add_repair.html',
-                        repair=repair, workers=workers,
-                        car_brand=car_brand,
-                        mileage=mileage_str,
-                        work_descriptions=work_descriptions,
-                        expense_names=expense_names,
-                        expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
-                    )
-                if not qty:
-                    flash(f'Укажите количество для расходника "{name}"')
-                    return render_template('add_repair.html',
-                        repair=repair, workers=workers,
-                        car_brand=car_brand,
-                        mileage=mileage_str,
-                        work_descriptions=work_descriptions,
-                        expense_names=expense_names,
-                        expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
-                    )
-                try:
-                    float(qty)
-                except ValueError:
-                    flash(f'Некорректное количество для "{name}"')
-                    return render_template('add_repair.html',
-                        repair=repair, workers=workers,
-                        car_brand=car_brand,
-                        mileage=mileage_str,
-                        work_descriptions=work_descriptions,
-                        expense_names=expense_names,
-                        expense_qtys=expense_qtys,
-                        second_worker_id=second_worker_id
-                    )
-                valid_expenses.append((name, qty))
+            name = expense_names[i].strip() if i < len(expense_names) else ''
+            qty = expense_qtys[i].strip() if i < len(expense_qtys) else ''
 
-        # --- Только теперь меняем БД! ---
+            if not name and not qty:
+                continue  # пропускаем пустые строки
+
+            if name and not qty:
+                flash(f'Укажите количество для расходника "{name}"')
+                return render_template('add_repair.html',
+                    repair=repair, workers=workers,
+                    car_brand=car_brand,
+                    mileage=mileage_str,
+                    work_descriptions=work_descriptions,
+                    expense_names=expense_names,
+                    expense_qtys=expense_qtys,
+                    second_worker_id=second_worker_id,
+                    recommendations=recommendations,
+                    scheduled_date=scheduled_date
+                )
+
+            if qty and not name:
+                flash('Укажите наименование расходника')
+                return render_template('add_repair.html',
+                    repair=repair, workers=workers,
+                    car_brand=car_brand,
+                    mileage=mileage_str,
+                    work_descriptions=work_descriptions,
+                    expense_names=expense_names,
+                    expense_qtys=expense_qtys,
+                    second_worker_id=second_worker_id,
+                    recommendations=recommendations,
+                    scheduled_date=scheduled_date
+                )
+
+            try:
+                qty_float = float(qty)
+                if qty_float <= 0:
+                    raise ValueError()
+            except ValueError:
+                flash(f'Некорректное количество для "{name}" (должно быть положительным числом)')
+                return render_template('add_repair.html',
+                    repair=repair, workers=workers,
+                    car_brand=car_brand,
+                    mileage=mileage_str,
+                    work_descriptions=work_descriptions,
+                    expense_names=expense_names,
+                    expense_qtys=expense_qtys,
+                    second_worker_id=second_worker_id,
+                    recommendations=recommendations,
+                    scheduled_date=scheduled_date
+                )
+            valid_expenses.append((name, qty_float))
+
+        # === Обновление даты (только для админа) ===
+        if current_user.role == 'admin':
+            if not scheduled_date:
+                scheduled_date = date.today().strftime('%Y-%m-%d')
+            repair.date = scheduled_date
+            repair.scheduled_date = scheduled_date
+
+        # === Обновление основных полей ===
         repair.car_brand = car_brand
         repair.mileage = mileage
+        repair.recommendations = recommendations or None
 
-        repair.workers.clear()
-        repair.workers.append(current_user)
-        if second_worker_id:
-            second_worker = User.query.get(int(second_worker_id))
-            if second_worker and second_worker.role == 'worker':
-                repair.workers.append(second_worker)
+        # === Обновление мастеров ===
+        if current_user.role == 'admin':
+            # Админ: если выбран мастер — назначить его; иначе — очистить
+            repair.workers.clear()
+            if second_worker_id:
+                try:
+                    worker = User.query.get(int(second_worker_id))
+                    if worker and worker.role == 'worker':
+                        repair.workers.append(worker)
+                except (ValueError, TypeError):
+                    pass
+        else:
+            # Мастер: добавить себя (если ещё не добавлен)
+            if current_user not in repair.workers:
+                repair.workers.append(current_user)
+            # Добавить второго мастера, если выбран и валиден
+            if second_worker_id:
+                try:
+                    second_worker = User.query.get(int(second_worker_id))
+                    if (second_worker and 
+                        second_worker.role == 'worker' and 
+                        second_worker != current_user and
+                        second_worker not in repair.workers):
+                        repair.workers.append(second_worker)
+                except (ValueError, TypeError):
+                    pass
 
-        # Удаляем СТАРЫЕ работы и расходники
+        # === Обновление работ и расходников ===
         Work.query.filter_by(repair_id=repair.id).delete()
         ExpenseItem.query.filter_by(repair_id=repair.id).delete()
 
-        # Добавляем НОВЫЕ
         for desc in work_descriptions:
             db.session.add(Work(description=desc, repair=repair))
         for name, qty in valid_expenses:
-            db.session.add(ExpenseItem(name=name, quantity=float(qty), repair=repair))
+            db.session.add(ExpenseItem(name=name, quantity=qty, repair=repair))
 
+        # === Сохранение ===
         db.session.commit()
-        flash('Ремонт обновлён!')
-        return redirect(url_for('my_repairs'))
+        flash('Ремонт успешно обновлён!')
+        return redirect(url_for('my_repairs' if current_user.role == 'worker' else 'admin_report'))
 
-    # GET-запрос
+    # === GET: подготовка данных для формы ===
     other_worker = None
-    for w in repair.workers:
-        if w.id != current_user.id:
-            other_worker = w
-            break
-    return render_template('add_repair.html', repair=repair, workers=workers, other_worker=other_worker)
+    workers_list = list(repair.workers)
+
+    if workers_list:
+        if current_user.role == 'admin':
+            other_worker = workers_list[0]  # первый мастер
+        else:
+            # найти мастера, отличного от текущего
+            for w in workers_list:
+                if w.id != current_user.id:
+                    other_worker = w
+                    break
+
+    return render_template('add_repair.html',
+        repair=repair,
+        workers=workers,
+        other_worker=other_worker,
+        scheduled_date=repair.scheduled_date
+    )
 
 @app.route('/delete_repair/<int:id>')
 @login_required
 def delete_repair(id):
     repair = Repair.query.get_or_404(id)
-    if current_user.role == 'worker' and current_user not in repair.workers:
+
+    # Админ — всегда имеет доступ
+    if current_user.role == 'admin':
+        pass  # разрешено
+    # Мастер — имеет доступ, если он в ремонте ИЛИ ремонт без мастеров
+    elif current_user.role == 'worker':
+        if current_user in repair.workers:
+            pass  # уже участвует — ок
+        elif len(repair.workers) == 0:
+            pass  # свободный ремонт — можно удалять
+        else:
+            flash('Нет доступа')
+            return redirect(url_for('my_repairs'))
+    else:
         flash('Нет доступа')
-        return redirect(url_for('my_repairs'))
+        return redirect(url_for('login'))
+
+    # Удаление происходит ТОЛЬКО если доступ разрешён
     db.session.delete(repair)
     db.session.commit()
     flash('Ремонт удалён')
@@ -423,6 +562,7 @@ def complete_repair(id):
         flash('Нет доступа')
         return redirect(url_for('my_repairs'))
     repair.status = 'completed'
+    repair.date = date.today().strftime('%Y-%m-%d')
     db.session.commit()
     flash('Ремонт завершён!')
     return redirect(url_for('my_repairs'))
@@ -451,7 +591,7 @@ def my_income():
         workers_in_repair = [w for w in r.workers if w.role == 'worker']
         if not workers_in_repair:
             continue
-        share = r.amount / len(workers_in_repair)
+        share = (r.amount * 0.5) / len(workers_in_repair)
         total_income += share
         income_details.append({'repair': r, 'my_share': share})
     return render_template('my_income.html',
@@ -468,51 +608,76 @@ def my_income():
 def admin_report():
     if current_user.role != 'admin':
         return redirect(url_for('my_repairs'))
-    status_filter = request.args.get('status', 'all')
-    master_id = request.args.get('master', 'all')
-    if status_filter == 'all':
-        query = Repair.query
+    
+    view = request.args.get('view', 'active')  # 'active' = в работе + завершённые
+    if view not in ['active', 'upcoming']:
+        view = 'active'
+
+    today = datetime.today().date()
+
+    if view == 'upcoming':
+        # Предстоящие: scheduled_date > завтра
+        query = Repair.query.filter(
+            Repair.status == 'in_progress',
+            Repair.scheduled_date > today.strftime('%Y-%m-%d')
+        ).order_by(Repair.scheduled_date.asc())
     else:
-        period = request.args.get('period', 'today')
-        if period == 'all_time':
+        # Активные: всё как раньше, но с фильтрацией по дате
+        status_filter = request.args.get('status', 'all')
+        master_id = request.args.get('master', 'all')
+
+        if status_filter == 'all':
             query = Repair.query
         else:
-            custom_start = request.args.get('custom_start')
-            custom_end = request.args.get('custom_end')
-            if custom_start and custom_end:
-                start_date = datetime.strptime(custom_start, '%Y-%m-%d').date()
-                end_date = datetime.strptime(custom_end, '%Y-%m-%d').date()
+            period = request.args.get('period', 'today')
+            if period == 'all_time':
+                query = Repair.query
             else:
-                start_date, end_date = get_date_range(period)
-            query = Repair.query.filter(
-                Repair.date >= start_date.strftime('%Y-%m-%d'),
-                Repair.date <= end_date.strftime('%Y-%m-%d')
-            )
-    query = query.order_by(Repair.date.desc())
-    if status_filter == 'in_progress':
-        query = query.filter(Repair.status == 'in_progress')
-    elif status_filter == 'completed':
-        query = query.filter(Repair.status == 'completed')
-    if master_id != 'all':
-        query = query.join(repair_workers).filter(repair_workers.c.user_id == int(master_id))
+                custom_start = request.args.get('custom_start')
+                custom_end = request.args.get('custom_end')
+                if custom_start and custom_end:
+                    start_date = datetime.strptime(custom_start, '%Y-%m-%d').date()
+                    end_date = datetime.strptime(custom_end, '%Y-%m-%d').date()
+                else:
+                    start_date, end_date = get_date_range(period)
+                query = Repair.query.filter(
+                    Repair.date >= start_date.strftime('%Y-%m-%d'),
+                    Repair.date <= end_date.strftime('%Y-%m-%d')
+                )
+
+        query = query.order_by(Repair.amount.asc(), Repair.date.desc())
+
+        if status_filter == 'in_progress':
+            query = query.filter(Repair.status == 'in_progress')
+        elif status_filter == 'completed':
+            query = query.filter(Repair.status == 'completed')
+
+        if master_id != 'all':
+            query = query.join(repair_workers).filter(repair_workers.c.user_id == int(master_id))
+
     repairs = query.all()
+
+    # Расчёт доходов (остаётся как есть, но только для active)
     income = {}
-    for repair in repairs:
-        if repair.status == 'completed':
-            workers_in_repair = [w for w in repair.workers if w.role == 'worker']
-            if workers_in_repair:
-                share = repair.amount / len(workers_in_repair)
-                for worker in workers_in_repair:
-                    income[worker.username] = income.get(worker.username, 0) + share
+    if view != 'upcoming':
+        for repair in repairs:
+            if repair.status == 'completed':
+                workers_in_repair = [w for w in repair.workers if w.role == 'worker']
+                if workers_in_repair:
+                    share = repair.amount / len(workers_in_repair)
+                    for worker in workers_in_repair:
+                        income[worker.username] = income.get(worker.username, 0) + share
+
     masters = User.query.filter_by(role='worker').all()
     return render_template('admin_report.html',
         repairs=repairs,
         income=income,
-        status_filter=status_filter,
-        master_id=master_id,
+        view=view,
+        status_filter=request.args.get('status', 'all'),
+        master_id=request.args.get('master', 'all'),
         period=request.args.get('period', 'today'),
         masters=masters
-    )
+    ) 
 
 @app.route('/set_amount/<int:id>', methods=['GET', 'POST'])
 @login_required
@@ -602,10 +767,12 @@ def admin_income():
     
     if master_id != 'all':
         query = query.join(repair_workers).filter(repair_workers.c.user_id == int(master_id))
-    
+
+    query = query.order_by(Repair.amount.asc(), Repair.date.desc())
+
     repairs = query.all()
 
-    # === НОВАЯ ЛОГИКА РАСПРЕДЕЛЕНИЯ ДОХОДОВ ===
+    # === НОВАЯ ЛОГИКА: 50% админу, 50% мастерам ===
     income_workers = {}
     income_admin = 0.0
 
@@ -690,9 +857,13 @@ def master_payout(master_id):
 
     total_income = 0
     for r in repairs:
-        workers = [w for w in r.workers if w.role == 'worker']
-        if workers:
-            total_income += r.amount / len(workers)
+    	if r.amount <= 0:
+        	continue
+    	workers = [w for w in r.workers if w.role == 'worker']
+    	if workers:
+        	worker_total_share = r.amount * 0.5
+        	per_worker = worker_total_share / len(workers)
+        	total_income += per_worker  
 
     # Выплаты за период
     payments = Payment.query.filter(
@@ -743,6 +914,53 @@ def master_payout(master_id):
         start_date=start_date,
         end_date=end_date
     )
+
+@app.route('/admin/calendar')
+@login_required
+def admin_calendar():
+    if current_user.role != 'admin':
+        return redirect(url_for('my_repairs'))
+    selected_date = request.args.get('date')
+    repairs_on_date = []
+    if selected_date:
+        try:
+            # Валидация формата даты
+            datetime.strptime(selected_date, '%Y-%m-%d')
+            repairs_on_date = Repair.query.filter_by(scheduled_date=selected_date).order_by(Repair.scheduled_time.asc()).all()
+        except ValueError:
+            selected_date = None
+    return render_template('admin_calendar.html', selected_date=selected_date, repairs=repairs_on_date)
+
+# === Смена пароля мастера (только для админа) ===
+@app.route('/master/<int:master_id>/change_password', methods=['GET', 'POST'])
+@login_required
+def change_master_password(master_id):
+    if current_user.role != 'admin':
+        flash('Только администратор может менять пароли', 'error')
+        return redirect(url_for('masters_list'))  # ← Обратите внимание: masters_list
+    
+    master = User.query.get_or_404(master_id)
+    if master.role != 'worker':
+        flash('Можно менять пароль только у мастеров', 'error')
+        return redirect(url_for('masters_list'))
+    
+    if request.method == 'POST':
+        new_password = request.form.get('new_password')
+        confirm_password = request.form.get('confirm_password')
+        
+        if not new_password or len(new_password) < 4:
+            flash('Пароль должен быть минимум 4 символа', 'error')
+        elif new_password != confirm_password:
+            flash('Пароли не совпадают', 'error')
+        else:
+            master.password = generate_password_hash(new_password)
+            db.session.commit()
+            flash(f'Пароль для {master.username} успешно изменён', 'success')
+            return redirect(url_for('masters_list'))
+    
+    return render_template('change_password.html', master=master)
+
+
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))

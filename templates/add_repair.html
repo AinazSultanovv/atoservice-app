@@ -9,6 +9,20 @@
         <label class="form-label">Марка машины</label>
         <input type="text" name="car_brand" value="{{ (car_brand or (repair.car_brand if repair else '')) | e }}" class="form-input" required>
     </div>
+
+    {% if current_user.role == 'admin' %}
+    <div class="form-group">
+        <label class="form-label">Дата заезда</label>
+        <input type="date" name="scheduled_date" value="{{ (scheduled_date or (repair.scheduled_date if repair else '')) | e }}" class="form-input" required>
+    </div>
+    {% endif %}
+    {% if current_user.role == 'admin' %}
+    <div class="form-group">
+        <label class="form-label">Время заезда (опционально)</label>
+        <input type="time" name="scheduled_time" value="{{ (scheduled_time or (repair.scheduled_time if repair else '')) | e }}" class="form-input">
+    </div>
+    {% endif %}
+
     <div class="form-group">
         <label class="form-label">Пробег (км, необязательно)</label>
         <input type="number" name="mileage" value="{{ (mileage or (repair.mileage if repair else '')) | e }}" class="form-input" min="0">
@@ -38,37 +52,47 @@
         {% endif %}
     </div>
     <button type="button" id="add-work" class="btn btn-primary" style="margin-bottom: 20px;">+ Добавить работу</button>
+
     <!-- Расходники -->
-<h3 style="margin-top: 20px; margin-bottom: 10px;">Расходники</h3>
-<div id="expenses-container">
-    {% if expense_names %}
-        {% for i in range(expense_names|length) %}
+    <h3 style="margin-top: 20px; margin-bottom: 10px;">Расходники</h3>
+    <div id="expenses-container">
+        {% if expense_names %}
+            {% for i in range(expense_names|length) %}
+                <div class="form-row work-row">
+                    <input type="text" name="expense_name[]" value="{{ expense_names[i] | e }}" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;">
+                    <input type="number" step="0.1" name="expense_qty[]" value="{{ expense_qtys[i] | e }}" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1">
+                    <button type="button" class="btn btn-danger remove-expense">🗑️</button>
+                </div>
+            {% endfor %}
+        {% elif repair %}
+            {% for e in repair.expenses %}
+                <div class="form-row work-row">
+                    <input type="text" name="expense_name[]" value="{{ e.name | e }}" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;">
+                    <input type="number" step="0.1" name="expense_qty[]" value="{{ e.quantity | e }}" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1">
+                    <button type="button" class="btn btn-danger remove-expense">🗑️</button>
+                </div>
+            {% endfor %}
+        {% else %}
             <div class="form-row work-row">
-                <input type="text" name="expense_name[]" value="{{ expense_names[i] | e }}" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;" required>
-                <input type="number" step="0.1" name="expense_qty[]" value="{{ expense_qtys[i] | e }}" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1" required>
+                <input type="text" name="expense_name[]" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;">
+                <input type="number" step="0.1" name="expense_qty[]" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1">
                 <button type="button" class="btn btn-danger remove-expense">🗑️</button>
             </div>
-        {% endfor %}
-    {% elif repair %}
-        {% for e in repair.expenses %}
-            <div class="form-row work-row">
-                <input type="text" name="expense_name[]" value="{{ e.name | e }}" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;" required>
-                <input type="number" step="0.1" name="expense_qty[]" value="{{ e.quantity | e }}" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1" required>
-                <button type="button" class="btn btn-danger remove-expense">🗑️</button>
-            </div>
-        {% endfor %}
-    {% else %}
-        <div class="form-row work-row">
-            <input type="text" name="expense_name[]" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;" required>
-            <input type="number" step="0.1" name="expense_qty[]" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1" required>
-            <button type="button" class="btn btn-danger remove-expense">🗑️</button>
-        </div>
-    {% endif %}
-</div>
+        {% endif %}
+    </div>
     <button type="button" id="add-expense" class="btn btn-primary" style="margin-bottom: 20px;">+ Добавить расходник</button>
-    {% if current_user.role == 'worker' %}
+
+        <!-- Рекомендации -->
     <div class="form-group">
-        <label class="form-label">Второй мастер</label>
+        <label class="form-label">Рекомендации (необязательно)</label>
+        <textarea name="recommendations" class="form-input" rows="3" placeholder="Например: «Проверить подвеску через 5 тыс. км»">{{ (recommendations or (repair.recommendations if repair else '')) | e }}</textarea>
+    </div>
+
+    {% if current_user.role == 'worker' or current_user.role == 'admin' %}
+    <div class="form-group">
+        <label class="form-label">
+            {% if current_user.role == 'admin' %}Мастер{% else %}Второй мастер{% endif %}
+        </label>
         <select name="second_worker" class="form-input">
             <option value="">Не выбран</option>
             {% for w in workers %}
@@ -80,13 +104,26 @@
     </div>
     {% endif %}
     <button type="submit" class="btn btn-success" style="width: 100%;">{% if repair %}Сохранить{% else %}Добавить{% endif %}</button>
+
+    <script>
+    document.querySelector('form').addEventListener('submit', function() {
+        const submitButton = this.querySelector('button[type="submit"]');
+        if (submitButton) {
+            submitButton.disabled = true;
+            submitButton.textContent = 'Сохранение...';
+        }
+    });
+</script>
+
 </form>
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         const worksContainer = document.getElementById('works-container');
+        const expensesContainer = document.getElementById('expenses-container');
         const mileageInput = document.querySelector('input[name="mileage"]');
         const form = document.querySelector('form');
-    
+
         function checkOilChange() {
             let hasOil = false;
             const workInputs = worksContainer.querySelectorAll('input[name="work_description[]"]');
@@ -98,7 +135,7 @@
             });
             mileageInput.required = hasOil;
         }
-    
+
         // Добавление работы
         document.getElementById('add-work').addEventListener('click', function() {
             const row = document.createElement('div');
@@ -110,7 +147,7 @@
             worksContainer.appendChild(row);
             row.querySelector('input').addEventListener('input', checkOilChange);
         });
-    
+
         // Удаление работы
         worksContainer.addEventListener('click', function(e) {
             if (e.target.classList.contains('remove-work')) {
@@ -118,16 +155,33 @@
                 checkOilChange();
             }
         });
-    
-        // Слушаем изменения в существующих полях
+
+        // Слушаем изменения в существующих полях работ
         worksContainer.querySelectorAll('input[name="work_description[]"]').forEach(input => {
             input.addEventListener('input', checkOilChange);
         });
-    
-        // Проверяем при загрузке
+
+        // Добавление расходника
+        document.getElementById('add-expense').addEventListener('click', function() {
+            const row = document.createElement('div');
+            row.className = 'form-row work-row';
+            row.innerHTML = `
+                <input type="text" name="expense_name[]" placeholder="Наименование, ед.изм. (напр: Масло, л)" class="form-input" style="flex: 2;">
+                <input type="number" step="0.1" name="expense_qty[]" placeholder="Кол-во" class="form-input" style="flex: 1;" min="0.1">
+                <button type="button" class="btn btn-danger remove-expense">🗑️</button>
+            `;
+            expensesContainer.appendChild(row);
+        });
+
+        // Удаление расходника
+        expensesContainer.addEventListener('click', function(e) {
+            if (e.target.classList.contains('remove-expense')) {
+                e.target.parentElement.remove();
+            }
+        });
+
         checkOilChange();
-    
-        // Дополнительно: если пробег обязателен, но пуст — показываем подсказку
+
         form.addEventListener('submit', function(e) {
             if (mileageInput.required && !mileageInput.value.trim()) {
                 e.preventDefault();
@@ -136,5 +190,5 @@
             }
         });
     });
-    </script>
-{% endblock %}
+</script>
+{% endblock %}        

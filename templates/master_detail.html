@@ -8,6 +8,7 @@
 <!-- Кнопка расчёта -->
 <div style="margin: 20px 0;">
     <a href="{{ url_for('master_payout', master_id=master.id) }}" class="btn btn-success">💰 Расчёт и выплаты</a>
+    <a href="{{ url_for('change_master_password', master_id=master.id) }}" class="btn btn-warning">🔑 Сменить пароль</a>
 </div>
 
 <h3>Ремонты</h3>
@@ -16,7 +17,14 @@
     <div class="repair-card">
         <div class="repair-header">
             <div>
-                <span class="repair-date">{{ r.date }}</span>
+                <span class="repair-date">
+                    {% if r.status == 'in_progress' %}
+                        {{ (r.scheduled_date or r.date) | ru_date }}
+                        {% if r.scheduled_time %} | {{ r.scheduled_time }}{% endif %}
+                    {% else %}
+                        {{ r.date | ru_date }}
+                    {% endif %}
+                </span>
                 <span class="repair-brand">{{ r.car_brand }}</span>
             </div>
             <span class="repair-status status-{{ r.status }}">
@@ -57,6 +65,14 @@
                 <span class="detail-value">{{ r.mileage or '-' }} км</span>
             </div>
         </div>
+
+        {% if r.recommendations %}
+        <div class="detail-item" style="grid-column: 1 / -1; background: #fff3cd; border-left: 4px solid #ffcc00; margin-top: 10px;">
+            <span class="detail-label">Рекомендации</span>
+            <div class="detail-value">{{ r.recommendations | e }}</div>
+        </div>
+        {% endif %}
+
         <div class="repair-workers">
             <span class="detail-label">Мастера:</span>
             {% for w in r.workers %}
